@@ -33,7 +33,7 @@ jobs:
               ]
             }')
 
-          HTTP_CODE=$(curl -sS -o response.txt -w "%{http_code}" -X POST "https://models.github.ai/inference/chat/completions" \
+          HTTP_CODE=$(curl -sSL -D headers.txt -o response.txt -w "%{http_code}" -X POST "https://models.github.ai/inference/chat/completions" \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer $GITHUB_TOKEN" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
@@ -43,23 +43,35 @@ jobs:
           echo "HTTP Durum Kodu: $HTTP_CODE"
 
           if [ "$HTTP_CODE" -ne 200 ]; then
-            echo "API Hata Yanıtı:"
-            cat response.txt
+            echo "--- HTTP Header ---"
+            cat headers.txt
+            echo "--- API Hata Yanıtı ---"
+            head -c 1000 response.txt
+            echo ""
             exit 1
           fi
 
-          REPLY=$(jq -r '.choices[0].message.content // empty' response.txt)
+          if ! REPLY=$(jq -r '.choices[0].message.content // empty' response.txt); then
+            echo "JSON Ayrıştırma Hatası!"
+            echo "--- HTTP Header ---"
+            cat headers.txt
+            echo "--- Gelen Ham Yanıt ---"
+            head -c 1000 response.txt
+            echo ""
+            exit 1
+          fi
 
           if [ -z "$REPLY" ]; then
-            echo "Beklenmeyen JSON Yanıtı:"
-            cat response.txt
+            echo "Beklenmeyen Boş Yanıt:"
+            head -c 1000 response.txt
+            echo ""
             exit 1
           fi
 
           {
-            echo "reply<<EOF"
+            echo "reply<<GITHUB_OUTPUT_EOF"
             echo "$REPLY"
-            echo "EOF"
+            echo "GITHUB_OUTPUT_EOF"
           } >> "$GITHUB_OUTPUT"
 
       - name: Analizi Yorum Olarak Ekle
@@ -68,4 +80,4 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           AI_REPLY: ${{ steps.llm.outputs.reply }}
         run: |
-          gh issue comment "$ISSUE_NUMBER" --body "$AI_REPLY"
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "$AI_REPLY"
