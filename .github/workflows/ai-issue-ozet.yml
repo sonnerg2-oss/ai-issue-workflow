@@ -1,35 +1,75 @@
-name: AI Issue Analizi
+name: AI Issue Analizi (Yerel LLM)
 
 on:
   issues:
     types: [opened]
 
 permissions:
-  contents: read
-  models: read
   issues: write
 
 jobs:
   analyze-issue:
     runs-on: ubuntu-latest
     steps:
-      - name: GitHub Models ile Issue Analiz Et
-        id: inference
-        uses: actions/ai-inference@v1
-        with:
-          model: openai/gpt-4o-mini
-          system-prompt: "Kısa ve net teknik analiz yapan bir yazılım asistanısın. Yanıtlarını Türkçe ver."
-          prompt: |
-            Başlık: ${{ github.event.issue.title }}
+      - name: Ollama Kur ve Yerel Modeli Hazırla
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
 
-            Açıklama: ${{ github.event.issue.body || 'Açıklama girilmedi.' }}
+          if ! curl -s http://localhost:11434/api/tags >/dev/null; then
+            ollama serve > /tmp/ollama.log 2>&1 &
+            for i in $(seq 1 30); do
+              if curl -s http://localhost:11434/api/tags >/dev/null; then
+                break
+              fi
+              sleep 1
+            done
+          fi
 
-            Bu sorunu 3 maddede özetle ve eksik bilgi varsa belirt.
+          ollama pull qwen2.5:3b
+
+      - name: Yerel LLM ile Issue Analiz Et
+        id: llm
+        env:
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: |
+          USER_PROMPT=$(printf "Başlık: %s\n\nAçıklama: %s\n\nBu sorunu 3 kısa maddede özetle ve eksik bilgi varsa belirt." "$ISSUE_TITLE" "${ISSUE_BODY:-Açıklama girilmedi.}")
+
+          PAYLOAD=$(jq -n \
+            --arg model "qwen2.5:3b" \
+            --arg system "Kısa ve net teknik analiz yapan bir yazılım asistanısın. Sadece Türkçe yanıt ver." \
+            --arg user "$USER_PROMPT" \
+            '{
+              model: $model,
+              stream: false,
+              messages: [
+                {role: "system", content: $system},
+                {role: "user", content: $user}
+              ]
+            }')
+
+          curl -sS -o response.txt -X POST "http://localhost:11434/api/chat" \
+            -H "Content-Type: application/json" \
+            -d "$PAYLOAD"
+
+          REPLY=$(jq -r '.message.content // empty' response.txt)
+
+          if [ -z "$REPLY" ]; then
+            echo "Yerel Model Yanıt Hatası:"
+            cat response.txt
+            exit 1
+          fi
+
+          {
+            echo "reply<<LOCAL_LLM_EOF"
+            echo "$REPLY"
+            echo "LOCAL_LLM_EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Analizi Yorum Olarak Ekle
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
-          AI_REPLY: ${{ steps.inference.outputs.response }}
+          AI_REPLY: ${{ steps.llm.outputs.reply }}
         run: |
-          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "$AI_REPLY"
+          printf '%s\n' "$AI_REPLY" | gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file -
