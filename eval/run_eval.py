@@ -207,16 +207,16 @@ def apply_v4_post_processing(title: str, body: str, parsed: dict) -> dict:
     if is_theme and not has_bug_signal:
         kategori = "Özellik İsteği"
         oncelik = "Düşük"
-    elif (has_feature_cue or kategori == "Özellik İsteği") and not has_bug_signal:
-        kategori = "Özellik İsteği"
-        if has_workflow_cue:
-            oncelik = "Orta"
-    elif has_question_cue and not has_bug_signal and not has_feature_cue and kategori != "Özellik İsteği":
+    elif has_question_cue and not has_bug_signal and not has_feature_cue:
         kategori = "Soru"
         if is_migration:
             oncelik = "Orta"
         elif oncelik in ("Belirsiz", "Yüksek"):
             oncelik = "Düşük"
+    elif (has_feature_cue or kategori == "Özellik İsteği") and not has_bug_signal:
+        kategori = "Özellik İsteği"
+        if has_workflow_cue:
+            oncelik = "Orta"
 
     if kategori == "Hata (Bug)" and not has_high_bug_signal:
         oncelik = "Orta"
