@@ -21,6 +21,11 @@ on:
           - v2_baseline
           - v3_hardened
           - v4_hybrid
+      cases_path:
+        description: "Test veri seti yolu"
+        required: false
+        default: "eval/cases.json"
+        type: string
 
 env:
   OLLAMA_MODELS: /home/runner/.ollama/models
@@ -63,10 +68,11 @@ jobs:
             echo "Model önbellekten yüklendi: $MODEL_NAME"
           fi
 
-      - name: 12 Vakalık Doğruluk Testini Çalıştır
+      - name: Doğruluk Testini Çalıştır
         env:
           MODEL_NAME: ${{ inputs.model }}
           PROMPT_VERSION: ${{ inputs.prompt_version }}
+          CASES_PATH: ${{ inputs.cases_path || 'eval/cases.json' }}
         run: |
           echo "SAFE_MODEL=${MODEL_NAME//:/-}" >> "$GITHUB_ENV"
           python3 eval/run_eval.py

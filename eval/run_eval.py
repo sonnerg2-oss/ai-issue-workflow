@@ -124,6 +124,10 @@ def filter_v4_missing_info(title: str, body: str, eksikler: list, kategori: str)
             bool(re.search(r"\b(postgresql|postgres|mysql|mariadb|sqlite|mongodb|mssql|oracle|redis)\b", text_ascii)),
             r"hangi\s*veritabanı|veritabanı\s*(tür|bilgisi|adı|sürüm)",
         ),
+        (
+            bool(re.search(r"\b\d+(?:[.,]\d+)?\s*(kb|mb|gb|tb|bayt|byte)\b", text_ascii)),
+            r"dosya\s*boyut|boyut\s*(bilgisi|nedir|sınırı)|kaç\s*(kb|mb|gb)",
+        ),
     ]
 
     cleaned = []
@@ -184,6 +188,18 @@ def apply_v4_post_processing(title: str, body: str, parsed: dict) -> dict:
         re.search(r"\b(migrate|migration|aktarılır|şema|şemasına|veritabanı yedeği|geçiş)\b", text_tr)
         or re.search(r"\b(migrate|migration)\b", text_ascii)
     )
+    has_high_bug_signal = bool(
+        re.search(
+            r"\b5\d{2}\b|http\s*5\d{2}|çöküyor|çöktü|kapanıyor|kesinti|erişilemiyor|"
+            r"tüm kullanıcı|sisteme giremiyor|ödeme\b.*(onaylanmıyor|alınamıyor|yapılamıyor|durdu)|"
+            r"giriş\b.*(yapılamıyor|edilemiyor|blokaj)",
+            text_tr,
+        )
+        or re.search(
+            r"\b(crash|fatal|panic|segfault|traceback|\w*exception)\b|stack\s*trace",
+            text_ascii,
+        )
+    )
 
     kategori = parsed.get("kategori", "Eksik Bilgi")
     oncelik = parsed.get("oncelik", "Belirsiz")
@@ -201,6 +217,9 @@ def apply_v4_post_processing(title: str, body: str, parsed: dict) -> dict:
             oncelik = "Orta"
         elif oncelik in ("Belirsiz", "Yüksek"):
             oncelik = "Düşük"
+
+    if kategori == "Hata (Bug)" and not has_high_bug_signal:
+        oncelik = "Orta"
 
     if kategori == "Eksik Bilgi":
         oncelik = "Belirsiz"
@@ -473,6 +492,7 @@ def main():
     lines = [
         f"# 🧪 Yerel LLM Doğruluk Raporu (`{MODEL_NAME}` | `{PROMPT_VERSION}`)",
         "",
+        f"- **Veri Seti:** `{CASES_PATH}`",
         f"- **Genel Ağırlıklı Başarı Puanı:** **%{avg_score:.1f}**",
         f"- **Tam İsabet (100/100 Puan):** **{perfect}/{n}** (%{perfect / n * 100:.1f})",
         f"- **Toplam / Ortalama Süre:** {total_time:.1f} sn / {total_time / n:.1f} sn",
