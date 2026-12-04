@@ -33,17 +33,26 @@ jobs:
               ]
             }')
 
-          RESPONSE=$(curl -sS -X POST "https://models.github.ai/inference/chat/completions" \
+          HTTP_CODE=$(curl -sS -o response.txt -w "%{http_code}" -X POST "https://models.github.ai/inference/chat/completions" \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer $GITHUB_TOKEN" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
             -H "Content-Type: application/json" \
             -d "$PAYLOAD")
 
-          REPLY=$(echo "$RESPONSE" | jq -r '.choices[0].message.content // empty')
+          echo "HTTP Durum Kodu: $HTTP_CODE"
+
+          if [ "$HTTP_CODE" -ne 200 ]; then
+            echo "API Hata Yanıtı:"
+            cat response.txt
+            exit 1
+          fi
+
+          REPLY=$(jq -r '.choices[0].message.content // empty' response.txt)
 
           if [ -z "$REPLY" ]; then
-            echo "API Yanıtı Hatası: $RESPONSE"
+            echo "Beklenmeyen JSON Yanıtı:"
+            cat response.txt
             exit 1
           fi
 
