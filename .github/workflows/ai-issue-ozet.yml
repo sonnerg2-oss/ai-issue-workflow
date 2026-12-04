@@ -1,4 +1,4 @@
-name: AI Issue Analizi (Yerel LLM)
+name: AI Issue Analizi (Yerel LLM v2)
 
 on:
   issues:
@@ -7,69 +7,132 @@ on:
 permissions:
   issues: write
 
+env:
+  MODEL_NAME: gemma3:4b
+  OLLAMA_MODELS: /home/runner/.ollama/models
+
 jobs:
   analyze-issue:
     runs-on: ubuntu-latest
     steps:
-      - name: Ollama Kur ve Yerel Modeli Hazırla
+      - name: Model Önbelleğini Kontrol Et
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.OLLAMA_MODELS }}
+          key: ollama-models-${{ runner.os }}-${{ env.MODEL_NAME }}
+
+      - name: Ollama Kur ve Modeli Hazırla
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama 2>/dev/null || true
 
-          if ! curl -s http://localhost:11434/api/tags >/dev/null; then
-            ollama serve > /tmp/ollama.log 2>&1 &
-            for i in $(seq 1 30); do
-              if curl -s http://localhost:11434/api/tags >/dev/null; then
-                break
-              fi
-              sleep 1
-            done
+          mkdir -p "$OLLAMA_MODELS"
+          OLLAMA_MODELS="$OLLAMA_MODELS" ollama serve > /tmp/ollama.log 2>&1 &
+          echo "$!" > /tmp/ollama.pid
+
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:11434/api/tags >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+          if ! ollama list | awk '{print $1}' | grep -qx "$MODEL_NAME"; then
+            ollama pull "$MODEL_NAME"
+          else
+            echo "Model önbellekten yüklendi: $MODEL_NAME"
           fi
 
-          ollama pull qwen2.5:3b
-
-      - name: Yerel LLM ile Issue Analiz Et
-        id: llm
+      - name: Katı Şema ile Issue Analiz Et
         env:
           ISSUE_TITLE: ${{ github.event.issue.title }}
           ISSUE_BODY: ${{ github.event.issue.body }}
         run: |
-          USER_PROMPT=$(printf "Başlık: %s\n\nAçıklama: %s\n\nBu sorunu 3 kısa maddede özetle ve eksik bilgi varsa belirt." "$ISSUE_TITLE" "${ISSUE_BODY:-Açıklama girilmedi.}")
+          USER_PROMPT=$(printf "Başlık: %s\n\nAçıklama: %s\n\nGörev:\n1. Uygun kategori ve tahmini önceliği seç.\n2. Sorunu en fazla 3 kısa ve net maddede özetle.\n3. Eksik teknik bilgileri (hata kodu, ortam, tekrar adımları vb.) maddeler halinde listele." "$ISSUE_TITLE" "${ISSUE_BODY:-Açıklama girilmedi.}")
 
           PAYLOAD=$(jq -n \
-            --arg model "qwen2.5:3b" \
-            --arg system "Kısa ve net teknik analiz yapan bir yazılım asistanısın. Sadece Türkçe yanıt ver." \
+            --arg model "$MODEL_NAME" \
+            --arg system "Kısa, net ve dürüst teknik analiz yapan bir yazılım asistanısın. Yalnızca verilen başlık ve açıklamaya dayan; metinde olmayan detayları kesinlikle uydurma. Bilgi yetersizse bunu eksik_bilgiler listesinde açıkça belirt. Doğal ve hatasız Türkçe kullan." \
             --arg user "$USER_PROMPT" \
             '{
               model: $model,
               stream: false,
+              options: {
+                temperature: 0.1,
+                num_predict: 400
+              },
+              format: {
+                type: "object",
+                properties: {
+                  kategori: {
+                    type: "string",
+                    enum: ["Hata (Bug)", "Özellik İsteği", "Soru", "Eksik Bilgi"]
+                  },
+                  oncelik: {
+                    type: "string",
+                    enum: ["Yüksek", "Orta", "Düşük", "Belirsiz"]
+                  },
+                  ozet: {
+                    type: "array",
+                    items: { type: "string" }
+                  },
+                  eksik_bilgiler: {
+                    type: "array",
+                    items: { type: "string" }
+                  }
+                },
+                required: ["kategori", "oncelik", "ozet", "eksik_bilgiler"]
+              },
               messages: [
-                {role: "system", content: $system},
-                {role: "user", content: $user}
+                { role: "system", content: $system },
+                { role: "user", content: $user }
               ]
             }')
 
-          curl -sS -o response.txt -X POST "http://localhost:11434/api/chat" \
+          HTTP_CODE=$(curl -sS --max-time 300 -o response.txt -w "%{http_code}" \
+            -X POST "http://localhost:11434/api/chat" \
             -H "Content-Type: application/json" \
-            -d "$PAYLOAD"
+            -d "$PAYLOAD")
 
-          REPLY=$(jq -r '.message.content // empty' response.txt)
-
-          if [ -z "$REPLY" ]; then
-            echo "Yerel Model Yanıt Hatası:"
+          if [ "$HTTP_CODE" -ne 200 ]; then
+            echo "Ollama HTTP Hatası: $HTTP_CODE"
             cat response.txt
             exit 1
           fi
 
-          {
-            echo "reply<<LOCAL_LLM_EOF"
-            echo "$REPLY"
-            echo "LOCAL_LLM_EOF"
-          } >> "$GITHUB_OUTPUT"
+          RAW_JSON=$(jq -r '.message.content // empty' response.txt)
+
+          if [ -z "$RAW_JSON" ] || ! echo "$RAW_JSON" | jq -e . >/dev/null 2>&1; then
+            echo "Geçersiz JSON Yanıtı:"
+            cat response.txt
+            exit 1
+          fi
+
+          echo "$RAW_JSON" | jq -r --arg model "$MODEL_NAME" '
+            "### 🤖 Otomatik Teknik Ön Analiz\n\n" +
+            "- **Kategori:** " + (.kategori // "Belirsiz") + "\n" +
+            "- **Tahmini Öncelik:** " + (.oncelik // "Belirsiz") + "\n\n" +
+            "#### Özet\n" +
+            ((.ozet // []) | map("- " + .) | join("\n")) + "\n\n" +
+            "#### Eksik Bilgiler\n" +
+            (if ((.eksik_bilgiler // []) | length) > 0 then
+              (.eksik_bilgiler | map("- " + .) | join("\n"))
+            else
+              "- Kritik eksik bilgi tespit edilmedi."
+            end) +
+            "\n\n---\n*Yerel model (`" + $model + "`) ile API bağımsız olarak üretildi.*"
+          ' > comment.md
 
       - name: Analizi Yorum Olarak Ekle
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
-          AI_REPLY: ${{ steps.llm.outputs.reply }}
         run: |
-          printf '%s\n' "$AI_REPLY" | gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file -
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file comment.md
+
+      - name: Ollama Sürecini Temiz Kapat
+        if: always()
+        run: |
+          if [ -f /tmp/ollama.pid ]; then
+            kill "$(cat /tmp/ollama.pid)" 2>/dev/null || true
+          fi
