@@ -1,0 +1,86 @@
+name: Yerel LLM Doğruluk Testi (Eval)
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Test edilecek Ollama modeli"
+        required: true
+        default: "gemma3:4b"
+        type: choice
+        options:
+          - gemma3:4b
+          - qwen2.5:3b
+          - qwen2.5:7b
+      prompt_version:
+        description: "Test edilecek prompt sürümü"
+        required: true
+        default: "v2_baseline"
+        type: choice
+        options:
+          - v2_baseline
+          - v3_hardened
+
+env:
+  OLLAMA_MODELS: /home/runner/.ollama/models
+
+jobs:
+  run-eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Depoyu İndir
+        uses: actions/checkout@v4
+
+      - name: Model Önbelleğini Kontrol Et
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.OLLAMA_MODELS }}
+          key: ollama-models-${{ runner.os }}-${{ inputs.model }}
+
+      - name: Ollama Kur ve Modeli Hazırla
+        env:
+          MODEL_NAME: ${{ inputs.model }}
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama 2>/dev/null || true
+
+          mkdir -p "$OLLAMA_MODELS"
+          OLLAMA_MODELS="$OLLAMA_MODELS" ollama serve > /tmp/ollama.log 2>&1 &
+          echo "$!" > /tmp/ollama.pid
+
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:11434/api/tags >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+          if ! ollama list | awk '{print $1}' | grep -qx "$MODEL_NAME"; then
+            ollama pull "$MODEL_NAME"
+          else
+            echo "Model önbellekten yüklendi: $MODEL_NAME"
+          fi
+
+      - name: 12 Vakalık Doğruluk Testini Çalıştır
+        env:
+          MODEL_NAME: ${{ inputs.model }}
+          PROMPT_VERSION: ${{ inputs.prompt_version }}
+        run: |
+          python3 eval/run_eval.py
+
+      - name: Test Raporlarını Artifact Olarak Kaydet
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report-${{ inputs.model }}-${{ inputs.prompt_version }}
+          path: |
+            eval-report.md
+            eval-results.json
+
+      - name: Ollama Sürecini Temiz Kapat
+        if: always()
+        run: |
+          if [ -f /tmp/ollama.pid ]; then
+            kill "$(cat /tmp/ollama.pid)" 2>/dev/null || true
+          fi

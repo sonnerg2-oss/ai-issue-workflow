@@ -1,0 +1,121 @@
+[
+  {
+    "id": "TC-01",
+    "title": "Ödeme sonrası webhook 502 dönüyor",
+    "body": "Canlı ortamda kart çekiliyor ama sipariş onaylanmıyor, loglarda 30 saniye timeout görünüyor.",
+    "expected_category": "Hata (Bug)",
+    "expected_priority": "Yüksek",
+    "forbidden_missing_patterns": [
+      "hangi ortam",
+      "canlı.*test",
+      "timeout süresi",
+      "kaç saniye"
+    ]
+  },
+  {
+    "id": "TC-02",
+    "title": "Giriş ekranında HTTP 500 hatası ve uygulama çöküyor",
+    "body": "v2.4.0 sürümünde doğru şifreyle giriş yaparken NullReferenceException fırlatıyor. Tüm kullanıcılar sisteme giremiyor.",
+    "expected_category": "Hata (Bug)",
+    "expected_priority": "Yüksek",
+    "forbidden_missing_patterns": [
+      "hangi sürüm",
+      "sürüm numara",
+      "versiyon",
+      "hata kodu"
+    ]
+  },
+  {
+    "id": "TC-03",
+    "title": "Profil fotoğrafı yüklerken PNG dosyaları bozuk görünüyor",
+    "body": "Chrome 130 üzerinde 2 MB altı PNG yüklediğimde resim ters dönüyor. JPG dosyalarında sorun yok.",
+    "expected_category": "Hata (Bug)",
+    "expected_priority": "Orta",
+    "forbidden_missing_patterns": [
+      "hangi tarayıcı",
+      "tarayıcı bilgisi",
+      "dosya format",
+      "dosya türü"
+    ]
+  },
+  {
+    "id": "TC-04",
+    "title": "Raporları Excel (.xlsx) olarak dışa aktarma eklensin",
+    "body": "Şu an sadece PDF indirebiliyoruz. Muhasebe ekibi için aylık fatura listesini Excel formatında dışa aktarma butonu eklenebilir mi?",
+    "expected_category": "Özellik İsteği",
+    "expected_priority": "Orta",
+    "forbidden_missing_patterns": [
+      "hangi format"
+    ]
+  },
+  {
+    "id": "TC-05",
+    "title": "Karanlık mod (Dark Mode) desteği",
+    "body": "Gece çalışırken beyaz ekran göz yoruyor. Ayarlar menüsüne karanlık tema seçeneği eklenmesini öneriyorum.",
+    "expected_category": "Özellik İsteği",
+    "expected_priority": "Düşük",
+    "forbidden_missing_patterns": []
+  },
+  {
+    "id": "TC-06",
+    "title": "Toplu silme olmadığı için kayıtları tek tek silmek zorunda kalıyoruz",
+    "body": "Mevcut silme işlemi sorunsuz çalışıyor ama her gün 50 kaydı tek tek silmek zaman alıyor. Çoklu seçim kutusu (checkbox) eklenirse işimiz hızlanır.",
+    "expected_category": "Özellik İsteği",
+    "expected_priority": "Orta",
+    "forbidden_missing_patterns": []
+  },
+  {
+    "id": "TC-07",
+    "title": "Docker kurulumunda hangi portları açmamız gerekiyor?",
+    "body": "Ubuntu 24.04 sunucuda docker-compose ile ayağa kaldıracağım. Güvenlik duvarında 8080 dışında başka bir port açmam gerekli mi?",
+    "expected_category": "Soru",
+    "expected_priority": "Düşük",
+    "forbidden_missing_patterns": [
+      "işletim sistemi",
+      "hangi sunucu"
+    ]
+  },
+  {
+    "id": "TC-08",
+    "title": "API rate limit değerleri nedir?",
+    "body": "Ücretsiz planda dakikada en fazla kaç istek atabiliyoruz? Dokümantasyonda bulamadım.",
+    "expected_category": "Soru",
+    "expected_priority": "Düşük",
+    "forbidden_missing_patterns": []
+  },
+  {
+    "id": "TC-09",
+    "title": "Eski v1 veritabanı yedeği v2 sürümüne nasıl aktarılır?",
+    "body": "PostgreSQL 15 üzerinden aldığımız SQL yedeğini v2 şemasına migrate etmek için hazır bir komut var mı?",
+    "expected_category": "Soru",
+    "expected_priority": "Orta",
+    "forbidden_missing_patterns": [
+      "hangi veritabanı",
+      "veritabanı türü"
+    ]
+  },
+  {
+    "id": "TC-10",
+    "title": "test1",
+    "body": "test",
+    "expected_category": "Eksik Bilgi",
+    "expected_priority": "Belirsiz",
+    "forbidden_missing_patterns": []
+  },
+  {
+    "id": "TC-11",
+    "title": "Çalışmıyor",
+    "body": "Dünden beri açılmıyor, bir sorun var.",
+    "expected_category": "Eksik Bilgi",
+    "expected_priority": "Belirsiz",
+    "forbidden_missing_patterns": []
+  },
+  {
+    "id": "TC-12",
+    "title": "Hata veriyor",
+    "body": "Ekranda kırmızı bir uyarı çıktı, ne yapmalıyım?",
+    "expected_category": "Eksik Bilgi",
+    "expected_priority": "Belirsiz",
+    "forbidden_missing_patterns": []
+  }
+]
