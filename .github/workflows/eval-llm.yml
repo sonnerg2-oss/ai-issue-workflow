@@ -20,6 +20,7 @@ on:
         options:
           - v2_baseline
           - v3_hardened
+          - v4_hybrid
 
 env:
   OLLAMA_MODELS: /home/runner/.ollama/models
@@ -67,13 +68,14 @@ jobs:
           MODEL_NAME: ${{ inputs.model }}
           PROMPT_VERSION: ${{ inputs.prompt_version }}
         run: |
+          echo "SAFE_MODEL=${MODEL_NAME//:/-}" >> "$GITHUB_ENV"
           python3 eval/run_eval.py
 
       - name: Test Raporlarını Artifact Olarak Kaydet
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: eval-report-${{ inputs.model }}-${{ inputs.prompt_version }}
+          name: eval-report-${{ env.SAFE_MODEL }}-${{ inputs.prompt_version }}
           path: |
             eval-report.md
             eval-results.json
