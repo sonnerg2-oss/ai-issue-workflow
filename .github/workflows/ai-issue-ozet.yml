@@ -1,0 +1,62 @@
+name: AI Issue Analizi
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  models: read
+  issues: write
+
+jobs:
+  analyze-issue:
+    runs-on: ubuntu-latest
+    steps:
+      - name: GitHub Models ile Issue Analiz Et
+        id: llm
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: |
+          USER_PROMPT=$(printf "Başlık: %s\n\nAçıklama: %s\n\nBu sorunu 3 maddede özetle ve eksik bilgi varsa belirt." "$ISSUE_TITLE" "${ISSUE_BODY:-Açıklama girilmedi.}")
+
+          PAYLOAD=$(jq -n \
+            --arg model "openai/gpt-4o-mini" \
+            --arg system "Kısa ve net teknik analiz yapan bir yazılım asistanısın. Yanıtlarını Türkçe ver." \
+            --arg user "$USER_PROMPT" \
+            '{
+              model: $model,
+              messages: [
+                {role: "system", content: $system},
+                {role: "user", content: $user}
+              ]
+            }')
+
+          RESPONSE=$(curl -sS -X POST "https://models.github.ai/inference/chat/completions" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -H "Content-Type: application/json" \
+            -d "$PAYLOAD")
+
+          REPLY=$(echo "$RESPONSE" | jq -r '.choices[0].message.content // empty')
+
+          if [ -z "$REPLY" ]; then
+            echo "API Yanıtı Hatası: $RESPONSE"
+            exit 1
+          fi
+
+          {
+            echo "reply<<EOF"
+            echo "$REPLY"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Analizi Yorum Olarak Ekle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          AI_REPLY: ${{ steps.llm.outputs.reply }}
+        run: |
+          gh issue comment "$ISSUE_NUMBER" --body "$AI_REPLY"
