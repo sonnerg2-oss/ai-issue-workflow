@@ -1,0 +1,69 @@
+[
+  {
+    "id": "EN-01",
+    "title": "Checkout webhook returns HTTP 502 in production",
+    "body": "Payments are charged on production but orders fail to confirm after a 30s timeout.",
+    "expected_category": "BUG",
+    "expected_priority": "HIGH",
+    "forbidden_missing_signals": [
+      "ENV",
+      "ERROR_CODE",
+      "TIMEOUT"
+    ],
+    "forbidden_missing_patterns": []
+  },
+  {
+    "id": "EN-02",
+    "title": "PNG avatar uploads appear rotated",
+    "body": "On Chrome 130, uploading a 2 MB PNG rotates the image. JPG works fine.",
+    "expected_category": "BUG",
+    "expected_priority": "MEDIUM",
+    "forbidden_missing_signals": [
+      "BROWSER",
+      "FILE_FORMAT",
+      "FILE_SIZE"
+    ],
+    "forbidden_missing_patterns": []
+  },
+  {
+    "id": "EN-03",
+    "title": "Add Excel (.xlsx) export for monthly invoices",
+    "body": "We currently only have PDF. Please add an Excel export button for the accounting team to save time.",
+    "expected_category": "FEATURE",
+    "expected_priority": "MEDIUM",
+    "forbidden_missing_signals": [
+      "FILE_FORMAT"
+    ],
+    "forbidden_missing_patterns": []
+  },
+  {
+    "id": "EN-04",
+    "title": "Dark mode support",
+    "body": "The bright white UI is tiring at night. Would be great to add a dark mode color theme option.",
+    "expected_category": "FEATURE",
+    "expected_priority": "LOW",
+    "forbidden_missing_signals": [],
+    "forbidden_missing_patterns": []
+  },
+  {
+    "id": "EN-05",
+    "title": "How to migrate PostgreSQL 15 backup from v1 to v2?",
+    "body": "Is there a recommended CLI command to migrate our PostgreSQL 15 dump to the v2 schema?",
+    "expected_category": "QUESTION",
+    "expected_priority": "MEDIUM",
+    "forbidden_missing_signals": [
+      "DATABASE",
+      "VERSION"
+    ],
+    "forbidden_missing_patterns": []
+  },
+  {
+    "id": "EN-06",
+    "title": "Not working",
+    "body": "It stopped opening yesterday, please help.",
+    "expected_category": "NEEDS_INFO",
+    "expected_priority": "UNKNOWN",
+    "forbidden_missing_signals": [],
+    "forbidden_missing_patterns": []
+  }
+]

@@ -1,10 +1,10 @@
-name: Yerel LLM Doğruluk Testi (Eval)
+name: Local LLM Evaluation Benchmark (Eval)
 
 on:
   workflow_dispatch:
     inputs:
       model:
-        description: "Test edilecek Ollama modeli"
+        description: "Ollama model to benchmark"
         required: true
         default: "gemma3:4b"
         type: choice
@@ -13,19 +13,30 @@ on:
           - qwen2.5:3b
           - qwen2.5:7b
       prompt_version:
-        description: "Test edilecek prompt sürümü"
+        description: "Engine / prompt version"
         required: true
-        default: "v2_baseline"
+        default: "v5_canonical"
         type: choice
         options:
+          - v5_canonical
           - v2_baseline
-          - v3_hardened
-          - v4_hybrid
       cases_path:
-        description: "Test veri seti yolu"
+        description: "Dataset JSON path"
         required: false
         default: "eval/cases.json"
-        type: string
+        type: choice
+        options:
+          - eval/cases.json
+          - eval/holdout_cases.json
+          - eval/cases_en.json
+      output_lang:
+        description: "Report display language"
+        required: false
+        default: "tr"
+        type: choice
+        options:
+          - tr
+          - en
 
 env:
   OLLAMA_MODELS: /home/runner/.ollama/models
@@ -35,16 +46,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: Depoyu İndir
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Model Önbelleğini Kontrol Et
+      - name: Run Deterministic Unit Tests (0 ms)
+        run: |
+          python3 -m unittest discover -s tests -v
+
+      - name: Restore Ollama Model Cache
         uses: actions/cache@v4
         with:
           path: ${{ env.OLLAMA_MODELS }}
           key: ollama-models-${{ runner.os }}-${{ inputs.model }}
 
-      - name: Ollama Kur ve Modeli Hazırla
+      - name: Install Ollama and Prepare Model
         env:
           MODEL_NAME: ${{ inputs.model }}
         run: |
@@ -65,19 +80,20 @@ jobs:
           if ! ollama list | awk '{print $1}' | grep -qx "$MODEL_NAME"; then
             ollama pull "$MODEL_NAME"
           else
-            echo "Model önbellekten yüklendi: $MODEL_NAME"
+            echo "Model loaded from cache: $MODEL_NAME"
           fi
 
-      - name: Doğruluk Testini Çalıştır
+      - name: Run Benchmark Evaluation
         env:
           MODEL_NAME: ${{ inputs.model }}
           PROMPT_VERSION: ${{ inputs.prompt_version }}
           CASES_PATH: ${{ inputs.cases_path || 'eval/cases.json' }}
+          OUTPUT_LANG: ${{ inputs.output_lang || 'tr' }}
         run: |
           echo "SAFE_MODEL=${MODEL_NAME//:/-}" >> "$GITHUB_ENV"
           python3 eval/run_eval.py
 
-      - name: Test Raporlarını Artifact Olarak Kaydet
+      - name: Upload Evaluation Artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -86,7 +102,7 @@ jobs:
             eval-report.md
             eval-results.json
 
-      - name: Ollama Sürecini Temiz Kapat
+      - name: Stop Ollama Process
         if: always()
         run: |
           if [ -f /tmp/ollama.pid ]; then

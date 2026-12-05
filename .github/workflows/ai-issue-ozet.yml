@@ -1,27 +1,43 @@
-name: AI Issue Analizi (Yerel LLM v2)
+name: AI Issue Triage (Local LLM v5_canonical)
 
 on:
   issues:
     types: [opened]
+  workflow_call:
+    inputs:
+      model:
+        description: "Local Ollama model name"
+        required: false
+        default: "gemma3:4b"
+        type: string
+      lang:
+        description: "Comment output language (tr or en)"
+        required: false
+        default: "tr"
+        type: string
 
 permissions:
   issues: write
 
 env:
-  MODEL_NAME: gemma3:4b
+  MODEL_NAME: ${{ inputs.model || 'gemma3:4b' }}
+  OUTPUT_LANG: ${{ inputs.lang || 'tr' }}
   OLLAMA_MODELS: /home/runner/.ollama/models
 
 jobs:
   analyze-issue:
     runs-on: ubuntu-latest
     steps:
-      - name: Model Önbelleğini Kontrol Et
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Restore Ollama Model Cache
         uses: actions/cache@v4
         with:
           path: ${{ env.OLLAMA_MODELS }}
           key: ollama-models-${{ runner.os }}-${{ env.MODEL_NAME }}
 
-      - name: Ollama Kur ve Modeli Hazırla
+      - name: Install Ollama and Prepare Model
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
           sudo systemctl stop ollama 2>/dev/null || true
@@ -40,325 +56,28 @@ jobs:
           if ! ollama list | awk '{print $1}' | grep -qx "$MODEL_NAME"; then
             ollama pull "$MODEL_NAME"
           else
-            echo "Model önbellekten yüklendi: $MODEL_NAME"
+            echo "Model loaded from cache: $MODEL_NAME"
           fi
 
-      - name: Katı Şema ve v4_hybrid ile Issue Analiz Et
+      - name: Run Canonical Hybrid Triage Engine (v5_canonical)
         env:
           ISSUE_TITLE: ${{ github.event.issue.title }}
           ISSUE_BODY: ${{ github.event.issue.body }}
         run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import re
-          import sys
-          import urllib.error
-          import urllib.request
+          python3 engine/triage_engine.py \
+            --model "$MODEL_NAME" \
+            --lang "$OUTPUT_LANG" \
+            --out-comment comment.md \
+            --out-json triage-result.json
 
-          MODEL_NAME = os.environ.get("MODEL_NAME", "gemma3:4b")
-          TITLE = os.environ.get("ISSUE_TITLE", "")
-          BODY = os.environ.get("ISSUE_BODY") or "Açıklama girilmedi."
-
-          VALID_CATEGORIES = ["Hata (Bug)", "Özellik İsteği", "Soru", "Eksik Bilgi"]
-          VALID_PRIORITIES = ["Yüksek", "Orta", "Düşük", "Belirsiz"]
-
-          def tr_lower(text: str) -> str:
-              return text.replace("I", "ı").replace("İ", "i").lower()
-
-          V4_TECHNICAL_ANCHOR_PATTERNS = [
-              r"\b[45]\d{2}\b",
-              r"\bhttp\s*\d{3}\b",
-              r"hata\s*kodu\s*[:#]?\s*\w+",
-              r"\w*exception\b",
-              r"\berr[_-]\w+\b",
-              r"\b(traceback|stack\s*trace|segfault|timeout|timed\s*out)\b",
-              r"\bv?\d+\.\d+(?:\.\d+)?\b",
-              r"\bv[1-9]\d*\b",
-              (
-                  r"\b(webhook|api|endpoint|port|ports|portları|docker|docker-compose|"
-                  r"postgresql|postgres|mysql|mariadb|sqlite|mongodb|mssql|redis|sql|"
-                  r"veritabanı|database|şema|şemasına|migrate|migration|ubuntu|linux|"
-                  r"windows|macos|chrome|firefox|safari|edge|png|jpg|jpeg|pdf|xlsx|xls|"
-                  r"csv|json|xml|ssl|tls|oauth|jwt|token|rate\s*limit|log|loglar|"
-                  r"loglarda|sunucu|canlı ortam|prod|production|staging|ödeme|sipariş|"
-                  r"giriş ekran|login|profil|ayarlar|fatura|rapor|raporları|"
-                  r"toplu silme|silme işlemi|checkbox|seçim kutusu|buton|butonu|"
-                  r"karanlık mod|dark\s*mode|karanlık tema|tema)\b"
-              ),
-              (
-                  r"\b(eklensin|eklenebilir|eklenmesini|eklenirse|desteği|desteklensin|"
-                  r"özellik|öneriyorum|talep|hızlanır|dışa aktarma|export)\b"
-              ),
-              (
-                  r"\b(nasıl\s+(yapılır|aktarılır|kurulur|çalışır|kullanılır|ayarlanır|"
-                  r"edilir|migrate)|hangi\s+(port|portları|sürüm|versiyon|ortam|komut|"
-                  r"endpoint|dosya)|var\s+mı|nedir|kaç\s+(istek|saniye|dakika|mb|gb)|"
-                  r"gerekli\s+mi|gerekiyor\s+mu)\b"
-              ),
-          ]
-
-          def check_v4_pre_lock(title: str, body: str):
-              raw = f"{title}\n{body}".strip()
-              if len(raw.split()) > 20:
-                  return None
-              text_tr = tr_lower(raw)
-              text_ascii = raw.lower()
-              for pat in V4_TECHNICAL_ANCHOR_PATTERNS:
-                  if re.search(pat, text_tr) or re.search(pat, text_ascii):
-                      return None
-              summary_src = f"{title.strip()}: {body.strip()}" if body.strip() else title.strip()
-              if len(summary_src) > 120:
-                  summary_src = summary_src[:117].rstrip() + "..."
-              return {
-                  "ozet": [f"Kısa ve teknik detay içermeyen bildirim: '{summary_src}'."],
-                  "eksik_bilgiler": [
-                      "Etkilenen modül, sayfa veya bileşen bilgisi",
-                      "Tam hata mesajı, hata kodu veya log çıktısı",
-                      "Ortam bilgisi ve sorunu yeniden oluşturma adımları",
-                  ],
-                  "kategori": "Eksik Bilgi",
-                  "oncelik": "Belirsiz",
-              }
-
-          def filter_v4_missing_info(title: str, body: str, eksikler: list, kategori: str) -> list:
-              raw = f"{title}\n{body}"
-              text_tr = tr_lower(raw)
-              text_ascii = raw.lower()
-              signal_filters = [
-                  (
-                      bool(re.search(r"canlı ortam|canlıda|\bprod(uction)?\b|\bstaging\b|test ortam|geliştirme ortam|\blocal(host)?\b", text_tr)
-                           or re.search(r"\b(prod|production|staging|localhost)\b", text_ascii)),
-                      r"hangi ortam|ortam\s*(bilgisi|türü|adı)|canlı.*test|test.*canlı|prod.*(test|staging)",
-                  ),
-                  (
-                      bool(re.search(r"\b(ubuntu|debian|centos|alpine|linux|windows|macos)\b", text_ascii)),
-                      r"işletim sistemi|\bos\b\s*bilgisi",
-                  ),
-                  (
-                      bool(re.search(r"sunucu(da|su)?\b|\b(ubuntu|docker)\b", text_tr)
-                           or re.search(r"\b(ubuntu|docker)\b", text_ascii)),
-                      r"hangi sunucu|sunucu\s*(bilgisi|ortamı|türü)",
-                  ),
-                  (
-                      bool(re.search(r"\b[45]\d{2}\b|http\s*\d{3}|hata\s*kodu\s*[:#]?\s*\w+", text_tr)
-                           or re.search(r"\b[45]\d{2}\b|http\s*\d{3}|\w*exception\b|err[_-]\w+", text_ascii)),
-                      r"hata\s*kodu|http\s*(durum\s*)?kodu|status\s*code|exception\s*(adı|türü|bilgisi)",
-                  ),
-                  (
-                      bool(re.search(r"\b\d+\s*(saniye|sn|dakika|dk|ms|milisaniye)\b", text_tr)
-                           and re.search(r"timeout|zaman\s*aşım", text_ascii)),
-                      r"timeout\s*süre|zaman\s*aşım\w*\s*süre|kaç\s*(saniye|dakika|ms)|süre\s*bilgisi",
-                  ),
-                  (
-                      bool(re.search(r"\bv?\d+\.\d+(?:\.\d+)?\b|\bv[1-9]\d*\b", text_ascii)),
-                      r"hangi\s*sürüm|sürüm\s*(numara|bilgisi|adı)|versiyon",
-                  ),
-                  (
-                      bool(re.search(r"\b(chrome|firefox|safari|edge|opera|brave)\b", text_ascii)),
-                      r"hangi\s*tarayıcı|tarayıcı\s*(bilgisi|adı|sürüm)|browser",
-                  ),
-                  (
-                      bool(re.search(r"\b(png|jpg|jpeg|gif|webp|svg|pdf|xlsx|xls|csv|json|xml|sql|zip)\b|\.xlsx\b", text_ascii)),
-                      r"hangi\s*format|dosya\s*(format|tür|uzantı)|format\s*bilgisi",
-                  ),
-                  (
-                      bool(re.search(r"\b(postgresql|postgres|mysql|mariadb|sqlite|mongodb|mssql|oracle|redis)\b", text_ascii)),
-                      r"hangi\s*veritabanı|veritabanı\s*(tür|bilgisi|adı|sürüm)",
-                  ),
-                  (
-                      bool(re.search(r"\b\d+(?:[.,]\d+)?\s*(kb|mb|gb|tb|bayt|byte)\b", text_ascii)),
-                      r"dosya\s*boyut|boyut\s*(bilgisi|nedir|sınırı)|kaç\s*(kb|mb|gb)",
-                  ),
-              ]
-              cleaned = []
-              seen = set()
-              for item in eksikler or []:
-                  if not isinstance(item, str):
-                      continue
-                  item_stripped = item.strip()
-                  if not item_stripped:
-                      continue
-                  item_tr = tr_lower(item_stripped)
-                  item_ascii = item_stripped.lower()
-                  if any(
-                      present and (re.search(pat, item_tr) or re.search(pat, item_ascii))
-                      for present, pat in signal_filters
-                  ):
-                      continue
-                  if item_tr not in seen:
-                      seen.add(item_tr)
-                      cleaned.append(item_stripped)
-                  if len(cleaned) >= 3:
-                      break
-              if kategori == "Eksik Bilgi" and not cleaned:
-                  cleaned.append("Etkilenen bileşen ve yeniden oluşturma adımları")
-              return cleaned
-
-          def apply_v4_post_processing(title: str, body: str, parsed: dict) -> dict:
-              raw = f"{title}\n{body}".strip()
-              text_tr = tr_lower(raw)
-              text_ascii = raw.lower()
-              is_theme = bool(
-                  re.search(r"\b(karanlık mod|dark\s*mode|karanlık tema|açık tema|light\s*mode|tema seçeneği|renk teması)\b", text_tr)
-                  or re.search(r"\b(dark\s*mode|light\s*mode)\b", text_ascii)
-              )
-              has_bug_signal = bool(
-                  re.search(r"\b([45]\d{2}|http\s*\d{3}|timeout|çöküyor|bozuk|fırlatıyor|ters dönüyor)\b", text_tr)
-                  or re.search(r"\b\w*exception\b", text_ascii)
-              )
-              has_feature_cue = bool(
-                  re.search(r"\b(eklensin|eklenebilir|eklenmesini|eklenirse|öneriyorum|özellik isteği|dışa aktarma|toplu silme|çoklu seçim)\b", text_tr)
-                  or re.search(r"\b(checkbox|export)\b", text_ascii)
-              )
-              has_workflow_cue = bool(
-                  re.search(r"\b(hızlanır|zaman alıyor|tek tek|toplu|çoklu|dışa aktarma|rapor|raporları|fatura|muhasebe|ekip|buton|butonu|otomasyon)\b", text_tr)
-                  or re.search(r"\b(checkbox|export|excel|xlsx)\b", text_ascii)
-              )
-              has_question_cue = bool(
-                  re.search(r"(nasıl\s+\w+|var\s+mı\b|nedir\b|hangi\s+\w+|gerekli\s+mi\b|gerekiyor\s+mu\b|kaç\s+\w+)", text_tr)
-              )
-              is_migration = bool(
-                  re.search(r"\b(migrate|migration|aktarılır|şema|şemasına|veritabanı yedeği|geçiş)\b", text_tr)
-                  or re.search(r"\b(migrate|migration)\b", text_ascii)
-              )
-              has_high_bug_signal = bool(
-                  re.search(
-                      r"\b5\d{2}\b|http\s*5\d{2}|çöküyor|çöktü|kapanıyor|kesinti|erişilemiyor|"
-                      r"tüm kullanıcı|sisteme giremiyor|ödeme\b.*(onaylanmıyor|alınamıyor|yapılamıyor|durdu)|"
-                      r"giriş\b.*(yapılamıyor|edilemiyor|blokaj)",
-                      text_tr,
-                  )
-                  or re.search(
-                      r"\b(crash|fatal|panic|segfault|traceback|\w*exception)\b|stack\s*trace",
-                      text_ascii,
-                  )
-              )
-              kategori = parsed.get("kategori", "Eksik Bilgi")
-              oncelik = parsed.get("oncelik", "Belirsiz")
-              if is_theme and not has_bug_signal:
-                  kategori = "Özellik İsteği"
-                  oncelik = "Düşük"
-              elif has_question_cue and not has_bug_signal and not has_feature_cue:
-                  kategori = "Soru"
-                  if is_migration:
-                      oncelik = "Orta"
-                  elif oncelik in ("Belirsiz", "Yüksek"):
-                      oncelik = "Düşük"
-              elif (has_feature_cue or kategori == "Özellik İsteği") and not has_bug_signal:
-                  kategori = "Özellik İsteği"
-                  if has_workflow_cue:
-                      oncelik = "Orta"
-              if kategori == "Hata (Bug)" and not has_high_bug_signal:
-                  oncelik = "Orta"
-              if kategori == "Eksik Bilgi":
-                  oncelik = "Belirsiz"
-              ozet = [x.strip() for x in (parsed.get("ozet") or []) if isinstance(x, str) and x.strip()][:3]
-              if not ozet:
-                  ozet = [title.strip() or "Issue özeti üretilemedi."]
-              eksik_bilgiler = filter_v4_missing_info(title, body, parsed.get("eksik_bilgiler") or [], kategori)
-              return {
-                  "ozet": ozet,
-                  "eksik_bilgiler": eksik_bilgiler,
-                  "kategori": kategori,
-                  "oncelik": oncelik,
-              }
-
-          result = check_v4_pre_lock(TITLE, BODY)
-          if result is None:
-              system_prompt = (
-                  "Sen deterministik bir yazılım issue triyaj motorusun. Yalnızca verilen metne dayan; detay uydurma.\n"
-                  "KATEGORİ KURALLARI (kesin uygula):\n"
-                  "- 'Hata (Bug)': Mevcut işlevde somut arıza, HTTP/hata kodu (500/502 vb.), exception, çökme, timeout veya bozuk çıktı varsa.\n"
-                  "- 'Özellik İsteği': Sistem çalışıyor; yeni özellik, dışa aktarma, toplu işlem, buton, karanlık mod/tema veya geliştirme isteniyorsa.\n"
-                  "- 'Soru': Kurulum, port, rate limit, dokümantasyon veya 'nasıl yapılır / nasıl aktarılır / var mı / nedir' bilgi sorusu soruluyorsa.\n"
-                  "- 'Eksik Bilgi': Kısa ve teknik çapa (hata kodu, bileşen, sürüm, özellik talebi) içermeyen belirsiz şikayetlerde.\n"
-                  "ÖNCELİK KURALLARI:\n"
-                  "- 'Yüksek': Canlı ortam kesintisi, ödeme/giriş blokajı, tüm kullanıcıları etkileyen çökme.\n"
-                  "- 'Orta': Kısmi bozukluk, iş akışını hızlandıran/operasyonel yükü azaltan özellik istekleri (dışa aktarma, toplu işlem vb.) veya veri/şema geçiş (migration) soruları.\n"
-                  "- 'Düşük': Tema/görünüm (karanlık mod vb.) istekleri ve basit kullanım/port/limit soruları.\n"
-                  "- 'Belirsiz': Eksik Bilgi kategorisindeki kayıtlar.\n"
-                  "KESİN KISITLAR:\n"
-                  "- 'ozet' 1 ile 3 arası kısa madde olmalı.\n"
-                  "- 'eksik_bilgiler' 0 ile 3 arası kritik madde olmalı.\n"
-                  "- Metinde ZATEN geçen ortam, HTTP/hata kodu, timeout süresi, sürüm, tarayıcı, dosya formatı veya veritabanı bilgilerini eksik_bilgiler içinde ASLA tekrar sorma; eksik yoksa [] döndür."
-              )
-              user_prompt = (
-                  f"Başlık: {TITLE}\n\nAçıklama: {BODY}\n\n"
-                  "Önce özeti ve gerçekten eksik olan teknik bilgileri çıkar, sonra kurallara göre kategori ve önceliği seç."
-              )
-              payload = {
-                  "model": MODEL_NAME,
-                  "stream": False,
-                  "options": {"temperature": 0.0, "num_predict": 400},
-                  "format": {
-                      "type": "object",
-                      "properties": {
-                          "ozet": {"type": "array", "items": {"type": "string"}},
-                          "eksik_bilgiler": {"type": "array", "items": {"type": "string"}},
-                          "kategori": {"type": "string", "enum": VALID_CATEGORIES},
-                          "oncelik": {"type": "string", "enum": VALID_PRIORITIES},
-                      },
-                      "required": ["ozet", "eksik_bilgiler", "kategori", "oncelik"],
-                  },
-                  "messages": [
-                      {"role": "system", "content": system_prompt},
-                      {"role": "user", "content": user_prompt},
-                  ],
-              }
-              req = urllib.request.Request(
-                  "http://localhost:11434/api/chat",
-                  data=json.dumps(payload).encode("utf-8"),
-                  headers={"Content-Type": "application/json"},
-                  method="POST",
-              )
-              try:
-                  with urllib.request.urlopen(req, timeout=300) as resp:
-                      raw = resp.read().decode("utf-8")
-              except urllib.error.HTTPError as e:
-                  print(f"Ollama HTTP Hatası: {e.code}")
-                  print(e.read().decode("utf-8", errors="replace"))
-                  sys.exit(1)
-              except Exception as e:
-                  print(f"Ollama Bağlantı Hatası: {e}")
-                  sys.exit(1)
-
-              try:
-                  outer = json.loads(raw)
-                  parsed = json.loads(outer.get("message", {}).get("content", ""))
-              except Exception as e:
-                  print(f"Geçersiz JSON Yanıtı: {e}")
-                  print(raw)
-                  sys.exit(1)
-
-              result = apply_v4_post_processing(TITLE, BODY, parsed)
-
-          ozet_md = "\n".join(f"- {item}" for item in result["ozet"])
-          if result["eksik_bilgiler"]:
-              eksik_md = "\n".join(f"- {item}" for item in result["eksik_bilgiler"])
-          else:
-              eksik_md = "- Kritik eksik bilgi tespit edilmedi."
-
-          comment = (
-              "### 🤖 Otomatik Teknik Ön Analiz\n\n"
-              f"- **Kategori:** {result['kategori']}\n"
-              f"- **Tahmini Öncelik:** {result['oncelik']}\n\n"
-              f"#### Özet\n{ozet_md}\n\n"
-              f"#### Eksik Bilgiler\n{eksik_md}\n\n"
-              f"---\n*Yerel model (`{MODEL_NAME}`) ile API bağımsız (`v4_hybrid`) olarak üretildi.*\n"
-          )
-          with open("comment.md", "w", encoding="utf-8") as f:
-              f.write(comment)
-          PY
-
-      - name: Analizi Yorum Olarak Ekle
+      - name: Post Analysis Comment
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
           gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file comment.md
 
-      - name: Ollama Sürecini Temiz Kapat
+      - name: Stop Ollama Process
         if: always()
         run: |
           if [ -f /tmp/ollama.pid ]; then

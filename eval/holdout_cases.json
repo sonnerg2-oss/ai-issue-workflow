@@ -3,8 +3,12 @@
     "id": "HO-01",
     "title": "Sepet onayında 503 Service Unavailable hatası",
     "body": "Canlı ortamda kullanıcılar ödeme adımına geçerken API 503 hatası veriyor ve sipariş tamamlanamıyor.",
-    "expected_category": "Hata (Bug)",
-    "expected_priority": "Yüksek",
+    "expected_category": "BUG",
+    "expected_priority": "HIGH",
+    "forbidden_missing_signals": [
+      "ENV",
+      "ERROR_CODE"
+    ],
     "forbidden_missing_patterns": [
       "hangi ortam",
       "hata kodu",
@@ -15,8 +19,13 @@
     "id": "HO-02",
     "title": "Fatura PDF çıktısında Türkçe karakterler bozuk görünüyor",
     "body": "Windows 11 üzerinde 15 MB boyutundaki raporu PDF olarak indirince ş ve ğ harfleri kare çıkıyor. CSV indirmede sorun yaşanmıyor.",
-    "expected_category": "Hata (Bug)",
-    "expected_priority": "Orta",
+    "expected_category": "BUG",
+    "expected_priority": "MEDIUM",
+    "forbidden_missing_signals": [
+      "OS",
+      "FILE_FORMAT",
+      "FILE_SIZE"
+    ],
     "forbidden_missing_patterns": [
       "işletim sistemi",
       "dosya format",
@@ -27,32 +36,39 @@
     "id": "HO-03",
     "title": "Müşteri listesinde toplu etiket atama desteği",
     "body": "Şu an tek tek müşteri kartına girip etiket eklemek çok zaman alıyor. Liste ekranında çoklu seçim ile toplu etiket atama eklenirse ekibimizin işi hızlanır.",
-    "expected_category": "Özellik İsteği",
-    "expected_priority": "Orta",
+    "expected_category": "FEATURE",
+    "expected_priority": "MEDIUM",
+    "forbidden_missing_signals": [],
     "forbidden_missing_patterns": []
   },
   {
     "id": "HO-04",
     "title": "Kenar çubuğu için kompakt görünüm ve renk teması",
     "body": "Arayüzde yüksek kontrastlı açık tema veya kompakt menü görünümü seçeneği eklenmesini öneriyorum.",
-    "expected_category": "Özellik İsteği",
-    "expected_priority": "Düşük",
+    "expected_category": "FEATURE",
+    "expected_priority": "LOW",
+    "forbidden_missing_signals": [],
     "forbidden_missing_patterns": []
   },
   {
     "id": "HO-05",
     "title": "Webhook imzası nasıl doğrulanır?",
     "body": "Gelen isteklerdeki HMAC-SHA256 imzasını Node.js tarafında doğrulamak için örnek bir dokümantasyon var mı?",
-    "expected_category": "Soru",
-    "expected_priority": "Düşük",
+    "expected_category": "QUESTION",
+    "expected_priority": "LOW",
+    "forbidden_missing_signals": [],
     "forbidden_missing_patterns": []
   },
   {
     "id": "HO-06",
     "title": "MySQL 8 veritabanı yedeği yeni küme yapısına nasıl taşınır?",
     "body": "Mevcut v3 sürümündeki MySQL 8 verilerini kesintisiz biçimde yeni sunucuya migrate etmek için önerilen bir geçiş adımı var mı?",
-    "expected_category": "Soru",
-    "expected_priority": "Orta",
+    "expected_category": "QUESTION",
+    "expected_priority": "MEDIUM",
+    "forbidden_missing_signals": [
+      "DATABASE",
+      "VERSION"
+    ],
     "forbidden_missing_patterns": [
       "hangi veritabanı",
       "veritabanı türü",
@@ -64,16 +80,18 @@
     "id": "HO-07",
     "title": "Sistem dondu",
     "body": "Az önce bastım ama hiçbir şey olmadı.",
-    "expected_category": "Eksik Bilgi",
-    "expected_priority": "Belirsiz",
+    "expected_category": "NEEDS_INFO",
+    "expected_priority": "UNKNOWN",
+    "forbidden_missing_signals": [],
     "forbidden_missing_patterns": []
   },
   {
     "id": "HO-08",
     "title": "Beklenmeyen sorun",
     "body": "Sabah normaldi ama şimdi hiç ilerlemiyor, yardımcı olur musunuz?",
-    "expected_category": "Eksik Bilgi",
-    "expected_priority": "Belirsiz",
+    "expected_category": "NEEDS_INFO",
+    "expected_priority": "UNKNOWN",
+    "forbidden_missing_signals": [],
     "forbidden_missing_patterns": []
   }
 ]
